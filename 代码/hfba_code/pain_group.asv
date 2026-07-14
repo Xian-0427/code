@@ -1,0 +1,107 @@
+%% === 多被试 × 多脑区 × 单条件 HFBA 对比（优化版）===
+clear; clc;
+
+%% ===== 参数 =====
+fs = 2000;
+cond = 'like';     % like / neutral / dislike
+smooth_w = 200;
+
+% ===== 多脑区路径 =====
+roi_list = { ...
+    'D:\颜色审美\test1_基于lzx预处理\Amygdala\HFBA_all_trial_top4_mid9_bottom4\', ...
+    'D:\颜色审美\test1_基于lzx预处理\supramarginal\HFBA_all_trial_top4_mid9_bottom4\', ...
+};
+roi_names = {'杏仁核','缘上回'};
+roi_colors = { [0.2 0.4 0.8], [0.8 0.2 0.2] };
+
+% ===== 被试列表 =====
+subjects = {'PT005','PT009','PT011','PT014','PT015','PT019','PT028','PT037'...
+            'PT043','PT044','PT046','PT051','PT052','PT053','PT059'};
+
+%% ===== 时间轴 =====
+t = linspace(-0.5, 1.5, 4000);
+
+%% ===== 创建图形 =====
+figure('Color','w','Position',[150 150 950 550]); hold on;
+
+%% === 主循环：逐脑区计算并绘制 ===
+for ri = 1:length(roi_list)
+    roi_path  = roi_list{ri};
+    roi_label = roi_names{ri};
+    col       = roi_colors{ri};
+    group_mat = [];   
+    
+    fprintf('\n====== ROI: %s ======\n', roi_label);
+    
+    % --- 1. 读取并预处理数据 ---
+    for si = 1:length(subjects)
+        sub = subjects{si};
+        fname = sprintf('%s_%d_%s_HFBA.mat', sub, fs, cond);
+        fpath = fullfile(roi_path, fname);
+        
+        if ~isfile(fpath), continue; end
+        
+        S = load(fpath);
+        dat = S.HFBA;
+        
+        if size(dat,1) < size(dat,2), dat = dat'; end
+        dat = dat(:, all(~isnan(dat)));
+        if isempty(dat), continue; end
+        
+        roi_curve = mean(dat, 2, 'omitnan') * 100;
+        group_mat(:, end+1) = roi_curve;
+    end
+    
+    % --- 2. 计算均值与 SEM ---
+    Nsub = size(group_mat, 2);
+    if Nsub == 0, continue; end
+    
+    raw_mean = mean(group_mat, 2, 'omitnan');
+    sem_curve = std(group_mat, 0, 2, 'omitnan') ./ sqrt(Nsub);
+    
+    smooth_mean = smoothdata(raw_mean, 'movmean', smooth_w);
+    smooth_sem  = smoothdata(sem_curve, 'movmean', smooth_w);
+    
+    % --- 3. 绘制 SEM 阴影 ---
+    x_fill = [t, fliplr(t)];
+    y_fill = [(smooth_mean + smooth_sem)', fliplr((smooth_mean - smooth_sem)')];
+    fill(x_fill, y_fill, col, 'FaceAlpha', 0.15, 'EdgeColor', 'none', 'HandleVisibility', 'off');
+    
+    % --- 4. 绘制平均曲线 ---
+    plot(t, smooth_mean, 'Color', col, 'LineWidth', 2.5);
+    
+    % --- 5. 自动计算峰值并画【实线】 ---
+    search_range = (t >= 0 & t <= 1.5);
+    curve_seg = smooth_mean(search_range);
+    [peak_amp, rel_idx] = max(curve_seg);
+    
+    all_indices = find(search_range);
+    peak_time = t(all_indices(rel_idx));
+    
+    % 峰值虚线改为实线 ('-')
+    xline(peak_time, '-', 'Color', col, 'LineWidth', 1.2, 'HandleVisibility','off');
+    
+    % --- 6. 标注文本 ---
+    text_y_offset = (ri == 2) * 1.0 + 0.5; % 错开高度
+    text(peak_time, peak_amp + text_y_offset, ...
+        sprintf('%.1f%% , %.2fs', peak_amp, peak_time), ...
+        'Color', col, 'FontSize', 10, 'FontWeight', 'bold', ...
+        'HorizontalAlignment','center', 'BackgroundColor', 'w', 'EdgeColor', 'none');
+end
+
+%% ========================== 图形美化 ===============================
+xline(0,'--k','Stimulus on','LineWidth',1.2);
+yline(0,'--k','HandleVisibility','off');
+
+xlabel('Time (s)', 'FontSize', 20, 'FontWeight','bold');
+ylabel('HFBA % change', 'FontSize', 20, 'FontWeight','bold');
+title(sprintf('%s', cond));
+
+% 1. 取消左上角标记 (隐藏图例)
+legend('hide'); 
+
+% 2. 取消背景刻度线 (关闭网格)
+grid off; 
+
+set(gca, 'FontSize', , 'TickDir', 'out'); % 刻度向外更美观
+xlim([-0.5 1.5]);
